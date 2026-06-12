@@ -1,0 +1,15 @@
+.env
+.DS_Store
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Raw market data and large generated feature tables are reproducible locally.
+data/raw/
+data/processed/*.csv
+!data/processed/equity_curve.csv
+!data/processed/backtest_summary.csv
+!data/processed/strategy_trades.csv
+!data/processed/strategy_trades_branch.csv
