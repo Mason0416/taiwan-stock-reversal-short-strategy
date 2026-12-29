@@ -1,84 +1,86 @@
-# 台股強勢股隔日反轉做空策略
+# Taiwan Equity Next-Day Reversal Short Strategy
 
-以台股上市股票為研究樣本，尋找「大盤走弱時，當日爆量上漲股票於隔日反轉」的做空機會。策略在 `t` 日收盤後產生訊號，於 `t+1` 日開盤放空、收盤回補。
+Research on listed Taiwan stocks: on days when the market is weak, do stocks that rally on heavy volume reverse the next day? The signal is generated after the close on day `t`; the stock is shorted at the open on `t+1` and covered at the close of `t+1`.
 
-> 本專案是量化研究與歷史回測，不構成投資建議。放空可能遇到融券不足、漲停無法回補與實際滑價高於假設等風險。
+> This is quantitative research and a historical backtest, not investment advice. Short selling can face insufficient borrow, an inability to cover at limit-up, and slippage worse than assumed.
 
-## 最新回測成果
+## Latest backtest results
 
-資料期間為 2020-01-01 至 2024-12-31，實際交易訊號期間為 2020-02-07 至 2024-12-30。以下結果已納入手續費、當沖證交稅、一般滑價與停損規則。
+Data covers 2020-01-01 to 2024-12-31; signals fire from 2020-02-07 to 2024-12-30. All results are net of brokerage fees, day-trading transaction tax, slippage and the stop-loss rule.
 
-| 指標 | 基礎版本 | 分點加權版本 |
+| Metric | Base | Branch-weighted |
 |---|---:|---:|
-| 交易筆數 | 1,979 | 1,979 |
-| 交易日數 | 366 | 366 |
-| 平均每日報酬 | +0.62% | **+0.66%** |
-| 日勝率 | 58.47% | **58.47%** |
-| 累積報酬 | +756.42% | **+893.33%** |
-| 最大回撤 | -11.40% | **-11.68%** |
-| 年化 Sharpe | 3.98 | **4.10** |
+| Trades | 1,979 | 1,979 |
+| Days with positions | 366 | 366 |
+| Mean daily return (days with positions) | +0.62% | **+0.66%** |
+| Daily win rate | 58.47% | **58.47%** |
+| Cumulative return | +756.42% | **+893.33%** |
+| Max drawdown | -11.40% | **-11.68%** |
+| Annualized Sharpe | 2.14 | **2.20** |
 
-累積報酬採每日投組報酬複利計算，未計入資金容量、借券費、融券額度與稅務差異，不代表實盤可取得相同績效。
+Per trade (base version): +0.70% mean net return, 59.4% win rate, and every calendar year from 2020 to 2024 is positive.
 
-![回測淨值、回撤與每日報酬分布](figures/equity_curve.png)
+The annualized Sharpe uses every trading day in the period (1,214 days for 2020–2024): on days with no signal the strategy is flat and its return is 0. Cumulative return compounds the daily portfolio return. It ignores capacity, borrow fees, short-sale quotas and tax differences, so live results may differ.
 
-### 時間切分測試
+![Equity curve, drawdown and daily return distribution](figures/equity_curve.png)
 
-策略以日曆切分為 2020–2022 與 2023–2024 兩段；這是時間留出測試，不是完整 walk-forward 最佳化。
+### Time split
 
-| 區間 | 交易筆數 | 交易日數 | 累積報酬 | 日勝率 | 最大回撤 | 年化 Sharpe |
+The sample is split by calendar into 2020–2022 and 2023–2024. This is a time hold-out, not a full walk-forward optimization: the factors were researched on the whole 2020–2024 sample.
+
+| Period | Trades | Days with positions | Cumulative return | Daily win rate | Max drawdown | Annualized Sharpe |
 |---|---:|---:|---:|---:|---:|---:|
-| 2020–2022 | 1,198 | 233 | +387.41% | 59.23% | -11.40% | 4.41 |
-| 2023–2024 | 781 | 133 | **+75.71%** | 57.14% | -7.87% | **3.15** |
+| 2020–2022 | 1,198 | 233 | +387.41% | 59.23% | -11.40% | 2.43 |
+| 2023–2024 | 781 | 133 | **+75.71%** | 57.14% | -7.87% | **1.64** |
 
-最新完整數值可直接查看 [`data/processed/backtest_summary.csv`](data/processed/backtest_summary.csv)。
+Full figures are in [`data/processed/backtest_summary.csv`](data/processed/backtest_summary.csv).
 
-## 策略規則
+## Strategy rules
 
-### 進場條件
+### Entry
 
-1. 加權指數當日報酬低於 -0.3%。
-2. 個股當日報酬位於全市場前 5%。
-3. 成交量至少為 20 日均量的 2 倍。
-4. 當日市值位於全市場中間 1/3。
-5. `OffsetLoanAndShort > 0`，當日有資券沖紀錄。
-6. 排除處置股與暫停當沖股票。
+1. TAIEX return on day `t` is below -0.3%.
+2. The stock's return on day `t` is in the top 5% of the market.
+3. Volume is at least 2× its 20-day average.
+4. Market cap is in the middle third of the market on that day.
+5. `OffsetLoanAndShort > 0`: same-day margin offset trading (a margin buy and a short sale in the same stock, netted out that day).
+6. Disposition stocks and stocks suspended from day trading are excluded.
 
-每日最多選擇 10 檔，依爆量倍數排序。若 `branch_count >= 719`，分點加權版本會給該訊號 2 倍權重。
+At most 10 stocks per day, ranked by volume multiple. In the branch-weighted version, a signal with `branch_count >= 719` gets double weight.
 
-### 出場與成本
+### Exit and costs
 
-| 項目 | 設定 |
+| Item | Setting |
 |---|---|
-| 進場 | `t+1` 日開盤放空 |
-| 一般出場 | `t+1` 日收盤回補 |
-| 停損 | 盤中價格達進場價的 110% |
-| 鎖漲停處理 | 以漲停價再加 0.5% 強制回補滑價估算 |
-| 手續費與當沖稅 | 來回合計 0.21% |
-| 一般滑價 | 每筆交易 0.10% |
+| Entry | Short at the `t+1` open |
+| Normal exit | Cover at the `t+1` close |
+| Stop-loss | Intraday price reaches 110% of the entry price |
+| Locked limit-up | Cover at the limit-up price plus 0.5% slippage |
+| Fees and day-trading tax | 0.21% round trip |
+| Slippage | 0.10% per trade |
 
-## 主要研究發現
+## Key findings
 
-| 因子 | 結果 |
+| Factor | Result |
 |---|---|
-| 大盤環境 | 弱勢市場做空強勢股的效果顯著優於強勢市場，`p < 0.0001` |
-| 爆量 | 爆量條件提高隔日反轉勝率 |
-| 市值 | 使用真實每日市值後，中市值組表現最佳 |
-| 資券沖 | 有資券沖組的隔日做空勝率明顯較高 |
-| 分點數量 | 分點較多可作為加權因子，但資料覆蓋有限 |
-| 日內型態 | 上影線有解釋力，但加入策略後樣本下降，因此未採用 |
+| Market regime | Shorting strong stocks works much better on weak-market days than on strong ones (`p < 0.0001`). |
+| Volume spike | A volume spike raises the next-day reversal win rate. |
+| Market cap | With true daily market cap, the mid-cap group performs best. |
+| Margin offset trading | Among weak-market strong stocks, shorts with same-day margin offset trading won 58.1% of the time (mean +0.51%, worst -17.1%) versus 48.0% without (mean -0.20%, worst -39.8%), over 18K+ events. |
+| Number of broker branches | More branches works as a weighting factor, but data coverage is limited. |
+| Intraday shape | The upper shadow has explanatory power but cuts the sample too much, so it is not used. |
 
-研究過程與因子分組可參考 [`reports/TW_Short_Strategy_Final_Report_6.md`](reports/TW_Short_Strategy_Final_Report_6.md)。該文件保留研究歷程；最新績效以本 README 與 `backtest_summary.csv` 為準。
+The research process and factor groupings are in [`reports/TW_Short_Strategy_Final_Report_6.md`](reports/TW_Short_Strategy_Final_Report_6.md) (in Chinese). That report keeps the research history; the latest results are this README and `backtest_summary.csv`.
 
-## 專案結構
+## Repository layout
 
 ```text
 src/
-  01_fetch_data.py       # 抓取個股日行情
-  02_build_features.py   # 建立報酬、爆量、市值與日內特徵
-  03_analysis.py         # 因子分組與統計檢定
-  04_backtest.py         # 策略回測、時間切分與圖表輸出
-  fetch_market_value.py  # 抓取每日市值
+  01_fetch_data.py       # daily stock prices
+  02_build_features.py   # returns, volume spike, market cap, intraday features
+  03_analysis.py         # factor groupings and statistical tests
+  04_backtest.py         # backtest, time split, charts
+  fetch_market_value.py  # daily market cap
 data/processed/
   backtest_summary.csv
   equity_curve.csv
@@ -90,9 +92,9 @@ reports/
   TW_Short_Strategy_Final_Report_6.md
 ```
 
-大型原始資料與 `all_stock_features.csv` 不納入 Git；其中完整特徵檔約 438 MB，超過 GitHub 一般單檔限制。
+Large raw data and `all_stock_features.csv` are not in Git; the full feature file is about 438 MB, above GitHub's normal file-size limit.
 
-## 執行方式
+## How to run
 
 ```bash
 python -m venv .venv
@@ -100,13 +102,13 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-建立 `.env`：
+Create `.env`:
 
 ```dotenv
 FINMIND_TOKEN=your_token
 ```
 
-目前資料蒐集流程不是完全一鍵化。執行特徵與回測前，`data/raw/` 需備妥：
+Data collection is not fully automated. Before building features and running the backtest, `data/raw/` needs:
 
 - `stock_info.csv`
 - `all_stocks.csv`
@@ -117,14 +119,14 @@ FINMIND_TOKEN=your_token
 - `disposition_stocks.csv`
 - `day_trading_suspension.csv`
 
-其中個股行情與市值可由以下腳本取得：
+Stock prices and market cap can be fetched with:
 
 ```bash
 python src/01_fetch_data.py
 python src/fetch_market_value.py
 ```
 
-完成原始資料準備後：
+Once the raw data is in place:
 
 ```bash
 python src/02_build_features.py
@@ -132,13 +134,13 @@ python src/03_analysis.py
 MPLBACKEND=Agg python src/04_backtest.py
 ```
 
-回測會更新績效摘要、交易明細、淨值資料與 `figures/equity_curve.png`。
+The backtest updates the summary, trade lists, equity data and `figures/equity_curve.png`.
 
-## 已知限制
+## Known limitations
 
-1. 僅使用加權指數判斷大盤環境，尚未納入櫃買指數。
-2. 分點資料只覆蓋部分樣本，2 倍權重門檻可能有樣本選擇偏誤。
-3. 2020 年包含 COVID 高波動行情，可能放大歷史績效。
-4. 未模擬融券額度、借券費、流動性容量與漲停排隊成交機率。
-5. 參數仍由同一歷史資料研究而來；2023–2024 僅能視為時間留出測試。
-6. 現行回測以等權重日報酬計算，尚未建立完整資金與部位管理模型。
+1. Only TAIEX is used to define the market regime; the TPEx index is not yet included.
+2. Branch data covers only part of the sample, so the double-weight threshold may carry selection bias.
+3. 2020 includes the high-volatility COVID period, which may inflate historical results.
+4. Short-sale quotas, borrow fees, liquidity capacity and the chance of being filled at limit-up are not modeled.
+5. Parameters come from the same historical data; 2023–2024 is only a time hold-out.
+6. The backtest uses equal-weight daily returns; there is no full capital and position-sizing model yet.

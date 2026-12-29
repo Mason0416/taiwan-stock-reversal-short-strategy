@@ -157,7 +157,10 @@ def run_backtest(df, strong_pct, volume_threshold, max_positions,
         lambda x: (x["net_return"] * x["weight"]).sum() / x["weight"].sum()
     )
     cumret = (1 + daily).cumprod()
-    sharpe = daily.mean() / daily.std() * (252 ** 0.5)
+    # Sharpe 以全部交易日計算：沒有訊號的日子空手，報酬為 0
+    all_dates = pd.Index(sorted(df["date"].unique()))
+    daily_all = daily.reindex(all_dates, fill_value=0.0)
+    sharpe = daily_all.mean() / daily_all.std() * (252 ** 0.5)
     winrate = (daily > 0).mean()
     maxdd = (cumret / cumret.cummax() - 1).min()
 
@@ -168,7 +171,7 @@ def run_backtest(df, strong_pct, volume_threshold, max_positions,
         print(f"勝率（天）：{winrate:.4f}")
         print(f"累積報酬：{cumret.iloc[-1] - 1:.4f}")
         print(f"最大回撤：{maxdd:.4f}")
-        print(f"Sharpe（年化）：{sharpe:.4f}")
+        print(f"Sharpe（年化，含無交易日）：{sharpe:.4f}")
 
     return signal, daily
 
@@ -275,8 +278,10 @@ test_signal, test_daily = run_backtest(
 )
 
 
-def summarize_result(name, signal, returns):
+def summarize_result(name, signal, returns, calendar):
     cumulative = (1 + returns).cumprod()
+    # Sharpe 以全部交易日計算：沒有訊號的日子空手，報酬為 0
+    returns_all = returns.reindex(pd.Index(sorted(calendar.unique())), fill_value=0.0)
     return {
         "strategy": name,
         "trades": len(signal),
@@ -285,15 +290,16 @@ def summarize_result(name, signal, returns):
         "daily_win_rate": (returns > 0).mean(),
         "cumulative_return": cumulative.iloc[-1] - 1,
         "max_drawdown": (cumulative / cumulative.cummax() - 1).min(),
-        "annualized_sharpe": returns.mean() / returns.std() * (252 ** 0.5),
+        "calendar_days": len(returns_all),
+        "annualized_sharpe": returns_all.mean() / returns_all.std() * (252 ** 0.5),
     }
 
 
 summary = pd.DataFrame([
-    summarize_result("full_base", signal_trades, daily),
-    summarize_result("full_branch_weighted", signal_trades_branch, daily_branch),
-    summarize_result("train_2020_2022", train_signal, train_daily),
-    summarize_result("test_2023_2024", test_signal, test_daily),
+    summarize_result("full_base", signal_trades, daily, df["date"]),
+    summarize_result("full_branch_weighted", signal_trades_branch, daily_branch, df["date"]),
+    summarize_result("train_2020_2022", train_signal, train_daily, train["date"]),
+    summarize_result("test_2023_2024", test_signal, test_daily, test["date"]),
 ])
 summary.to_csv("data/processed/backtest_summary.csv", index=False)
 print("績效摘要已存到 data/processed/backtest_summary.csv")
