@@ -2,7 +2,7 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib
-matplotlib.rcParams["font.family"] = "Arial Unicode MS"
+matplotlib.rcParams["font.family"] = "DejaVu Sans"
 
 # ══════════════════════════════════════
 # 參數設定
@@ -231,17 +231,17 @@ print("\n===== 輸出圖表 =====")
 fig, axes = plt.subplots(3, 1, figsize=(12, 10))
 
 axes[0].plot(daily_df["date"], daily_df["cumulative"], color="steelblue")
-axes[0].set_title("累積報酬曲線")
-axes[0].set_ylabel("累積倍數")
+axes[0].set_title("Cumulative return (branch-weighted version)")
+axes[0].set_ylabel("Growth of 1")
 axes[0].axhline(y=1, color="gray", linestyle="--", alpha=0.5)
 
 axes[1].fill_between(daily_df["date"], daily_df["drawdown"], 0, color="red", alpha=0.4)
-axes[1].set_title("回撤曲線")
-axes[1].set_ylabel("回撤幅度")
+axes[1].set_title("Drawdown")
+axes[1].set_ylabel("Drawdown")
 
 axes[2].hist(daily_df["daily_return"], bins=50, color="steelblue", alpha=0.7)
-axes[2].set_title("每日報酬分布")
-axes[2].set_ylabel("頻次")
+axes[2].set_title("Distribution of daily returns (days with positions)")
+axes[2].set_ylabel("Number of days")
 axes[2].axvline(x=0, color="red", linestyle="--")
 
 plt.tight_layout()

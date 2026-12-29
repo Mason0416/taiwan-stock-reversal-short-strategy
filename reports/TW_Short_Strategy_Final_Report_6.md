@@ -1,193 +1,193 @@
-# 台股強勢股隔日反轉做空策略：研究報告
+# Taiwan Strong-Stock Next-Day Reversal Short Strategy: Research Report
 
-> 版本提示：本文件保留因子研究與策略演進紀錄。回測成本模型已於 2026-06-12 更新，最新績效請以專案根目錄 `README.md` 與 `data/processed/backtest_summary.csv` 為準。
+> **Version note:** this document keeps the factor research and the history of how the strategy evolved. The cost model was updated on 2026-06-12, and the Sharpe calculation was corrected on 2026-12-29. **The Sharpe ratios in this report (for example 4.62 and 4.72) were computed on days with positions only and annualized as if the strategy traded every day, so they are overstated.** Using every trading day (flat days count as 0 return), the current full-sample Sharpe is 2.14 (base) and 2.20 (branch-weighted). Current results are in the root [`README.md`](../README.md) and `data/processed/backtest_summary.csv`.
 
-**作者**：Mason
+**Author:** Mason
 
-**資料區間**：2020-01-01 ～ 2024-12-31
+**Data period:** 2020-01-01 to 2024-12-31
 
-**資料來源**：FinMind
+**Data source:** FinMind
 
-**完成日期**：2026-05
-
----
-
-## 目錄
-
-1. [研究背景與問題定義](#1-研究背景與問題定義)
-2. [研究架構](#2-研究架構)
-3. [資料說明](#3-資料說明)
-4. [研究題目一：大盤環境分析](#4-研究題目一大盤環境分析)
-5. [研究題目二：強勢股隔日走勢](#5-研究題目二強勢股隔日走勢)
-6. [研究題目三：市值與周轉率的影響](#6-研究題目三市值與周轉率的影響)
-7. [研究題目四：條件組合驗證](#7-研究題目四條件組合驗證)
-8. [研究題目五：分點籌碼分析](#8-研究題目五分點籌碼分析)
-9. [研究題目六：資券沖分析](#9-研究題目六資券沖分析)
-10. [策略設計](#10-策略設計)
-11. [回測結果](#11-回測結果)
-12. [穩健性測試](#12-穩健性測試)
-13. [限制與風險](#13-限制與風險)
-14. [結論](#14-結論)
-15. [參考文獻](#15-參考文獻)
+**Completed:** 2026-05
 
 ---
 
-## 1. 研究背景與問題定義
+## Contents
 
-### 核心問題
-
-> 今天漲很多的股票，明天是否容易下跌？這個現象扣除交易成本、滑價、停損後，是否能形成可回測的策略？
-
-台灣股市存在短期動能與反轉現象，但兩者在不同市場環境與股票特性下表現不一。本研究不直接假設強勢股隔天必然反轉，而是透過分組驗證，找出在什麼條件下反轉現象最為顯著，並以此建立可交易的做空策略。
-
-### 研究假設
-
-強勢股隔日走勢可能有兩種結果：
-
-- **動能延續（Momentum Continuation）**：強勢股隔天繼續漲，做空虧損
-- **短期反轉（Short-term Reversal）**：強勢股隔天被賣壓修正，做空獲利
-
-本研究的目標是找出讓反轉現象更容易發生的條件組合。
+1. [Background and research question](#1-background-and-research-question)
+2. [Research framework](#2-research-framework)
+3. [Data](#3-data)
+4. [Topic 1: market regime](#4-topic-1-market-regime)
+5. [Topic 2: next-day behavior of strong stocks](#5-topic-2-next-day-behavior-of-strong-stocks)
+6. [Topic 3: market cap and turnover](#6-topic-3-market-cap-and-turnover)
+7. [Topic 4: combined conditions](#7-topic-4-combined-conditions)
+8. [Topic 5: broker-branch analysis](#8-topic-5-broker-branch-analysis)
+9. [Topic 6: margin offset trading](#9-topic-6-margin-offset-trading)
+10. [Strategy design](#10-strategy-design)
+11. [Backtest results](#11-backtest-results)
+12. [Robustness tests](#12-robustness-tests)
+13. [Limitations and risks](#13-limitations-and-risks)
+14. [Conclusion](#14-conclusion)
+15. [References](#15-references)
 
 ---
 
-## 2. 研究架構
+## 1. Background and research question
+
+### Core question
+
+> Do stocks that rise sharply today tend to fall tomorrow? After transaction costs, slippage and stop-losses, can this become a backtestable strategy?
+
+The Taiwan market shows both short-term momentum and reversal, and which one dominates depends on the market environment and stock characteristics. This study does not assume that strong stocks always reverse the next day. Instead, it tests groups to find the conditions under which reversal is strongest, and builds a tradable short strategy on them.
+
+### Hypotheses
+
+The next day of a strong stock can go two ways:
+
+- **Momentum continuation:** the stock keeps rising, and the short loses
+- **Short-term reversal:** selling pressure corrects the stock, and the short wins
+
+The goal is to find the combination of conditions that makes reversal more likely.
+
+---
+
+## 2. Research framework
 
 ```
-研究題目一：大盤環境（市場 Regime Filter）
+Topic 1: market regime (regime filter)
        ↓
-研究題目二：強勢股隔日走勢（依大盤環境分組）
+Topic 2: next-day behavior of strong stocks (grouped by regime)
        ↓
-研究題目三：市值與周轉率的影響（股票特性 Filter）
+Topic 3: market cap and turnover (stock-characteristic filters)
        ↓
-研究題目四：條件組合驗證
+Topic 4: combined conditions
        ↓
-研究題目五：分點籌碼分析（輔助因子）
+Topic 5: broker-branch analysis (auxiliary factor)
        ↓
-研究題目六：資券沖分析（主要條件）
+Topic 6: margin offset trading (main condition)
        ↓
-Phase D：策略建立
+Phase D: strategy construction
        ↓
-Phase E：回測、停損、績效評估
+Phase E: backtest, stop-loss, performance evaluation
 ```
 
 ---
 
-## 3. 資料說明
+## 3. Data
 
-### 資料來源
+### Sources
 
-| 資料類型 | 來源 | 說明 |
+| Data | Source | Notes |
 |---|---|---|
-| 個股日K | FinMind `taiwan_stock_daily` | open, high, low, close, volume |
-| 加權指數 | FinMind `taiwan_stock_total_return_index` | 大盤報酬計算 |
-| 台指期 | FinMind `taiwan_futures_daily` | 近月合約，盤中交易 |
-| 市值資料 | FinMind `taiwan_stock_market_value` | 真實每日市值，用於分組 |
-| 處置股名單 | FinMind `taiwan_stock_disposition_securities_period` | 排除交易限制股票 |
-| 暫停當沖名單 | FinMind `taiwan_stock_day_trading_suspension` | 排除交易限制股票 |
-| 分點買賣超 | FinMind `taiwan_stock_trading_daily_report` | 計算籌碼集中度 |
-| 融券資料 | FinMind `taiwan_stock_margin_purchase_short_sale` | 資券沖與融券餘額 |
+| Daily stock bars | FinMind `taiwan_stock_daily` | open, high, low, close, volume |
+| TAIEX | FinMind `taiwan_stock_total_return_index` | market return |
+| TAIEX futures | FinMind `taiwan_futures_daily` | near-month contract, day session |
+| Market cap | FinMind `taiwan_stock_market_value` | true daily market cap, for grouping |
+| Disposition stocks | FinMind `taiwan_stock_disposition_securities_period` | excludes restricted stocks |
+| Day-trading suspensions | FinMind `taiwan_stock_day_trading_suspension` | excludes restricted stocks |
+| Broker-branch trades | FinMind `taiwan_stock_trading_daily_report` | concentration measures |
+| Margin and short data | FinMind `taiwan_stock_margin_purchase_short_sale` | margin offset trading and short balance |
 
-### 資料範圍
+### Scope
 
-- 時間：2020-01-01 ～ 2024-12-31（共 1,216 個交易日）
-- 股票：台灣上市股票（twse），排除 ETF、KY 股、不足 4 碼代碼，共約 1,218 檔
-- 總資料筆數：1,244,832 筆
+- Period: 2020-01-01 to 2024-12-31 (1,216 trading days)
+- Stocks: TWSE-listed stocks, excluding ETFs, KY stocks and codes shorter than 4 digits; about 1,218 stocks
+- Total rows: 1,244,832
 
-### 特徵工程
+### Features
 
-| 欄位 | 公式 | 用途 |
+| Field | Formula | Use |
 |---|---|---|
-| `stock_return` | `close_t / close_t-1 - 1` | 個股今日報酬 |
-| `volume_spike` | `volume / 20日均量` | 爆量倍數 |
-| `turnover` | `volume / (market_value / close)` | 周轉率 |
-| `short_return` | `(open_t+1 - close_t+1) / open_t+1` | 隔日做空原始報酬 |
-| `net_short_return` | `short_return - 0.0021 - 0.001` | 扣除交易成本後報酬 |
-| `gap_return` | `(open_t+1 - close_t) / close_t` | 隔日跳空幅度 |
-| `market_condition` | 報酬 > 0.3% → bullish；< -0.3% → bearish；其餘 → neutral | 大盤環境分類 |
-| `is_strong_stock` | 今日報酬排名全市場前 5% | 強勢股訊號 |
-| `size_bucket` | 依每日真實市值分三組 | 市值大小分組 |
-| `top5_concentration` | 前五大分點買超量 / 總買量 | 籌碼集中度 |
-| `branch_count` | 當日參與買賣的分點數量 | 市場參與廣度 |
-| `has_offset` | 當日資券沖量 > 0 | 是否有資券沖活動 |
+| `stock_return` | `close_t / close_t-1 - 1` | today's stock return |
+| `volume_spike` | `volume / 20-day average volume` | volume multiple |
+| `turnover` | `volume / (market_value / close)` | turnover |
+| `short_return` | `(open_t+1 - close_t+1) / open_t+1` | raw next-day short return |
+| `net_short_return` | `short_return - 0.0021 - 0.001` | return after costs |
+| `gap_return` | `(open_t+1 - close_t) / close_t` | next-day opening gap |
+| `market_condition` | return > 0.3% → bullish; < -0.3% → bearish; otherwise neutral | market regime |
+| `is_strong_stock` | today's return in the top 5% of the market | strong-stock signal |
+| `size_bucket` | three groups by true daily market cap | size group |
+| `top5_concentration` | net buys of the top five branches / total buys | concentration |
+| `branch_count` | number of branches trading the stock that day | breadth of participation |
+| `has_offset` | same-day margin offset volume > 0 | margin offset trading present |
 
 ---
 
-## 4. 研究題目一：大盤環境分析
+## 4. Topic 1: market regime
 
-### 大盤環境分類結果
+### Regime split
 
-| 大盤環境 | 天數 | 佔比 |
+| Regime | Days | Share |
 |---|---|---|
-| Bullish（強）| 510 天 | 41.9% |
-| Neutral（中性）| 324 天 | 26.6% |
-| Bearish（弱）| 382 天 | 31.4% |
+| Bullish (strong) | 510 | 41.9% |
+| Neutral | 324 | 26.6% |
+| Bearish (weak) | 382 | 31.4% |
 
-### 跳空幅度
+### Opening gap
 
-大盤跳空（gap_return）使用公式：`open_t+1 / close_t - 1`
+Market gap (`gap_return`) uses `open_t+1 / close_t - 1`.
 
-- 台指期與加權指數日報酬相關性極高（> 0.95）
-- 大盤弱的日子，台指期通常同步走弱
-- 跳空幅度在 bearish 環境下平均為負，代表隔天開盤普遍低開
+- Daily returns of TAIEX futures and TAIEX are highly correlated (> 0.95)
+- On weak-market days, futures usually weaken too
+- In the bearish regime the average gap is negative, meaning the next day usually opens lower
 
-### 結論
+### Conclusion
 
-大盤弱的日子佔約三分之一，為做空策略提供足夠進場機會。
+Weak-market days are about one third of all days, which gives the short strategy enough entry opportunities.
 
 ---
 
-## 5. 研究題目二：強勢股隔日走勢
+## 5. Topic 2: next-day behavior of strong stocks
 
-### 強勢股定義
+### Definition
 
-今日報酬排名全市場前 5%，清理後總樣本數：**59,262 筆**
+A strong stock is one whose return today is in the top 5% of the market. Cleaned sample: **59,262 events**.
 
-### 分組結果
+### Results by regime
 
-| 大盤環境 | 樣本數 | 平均做空報酬 | 勝率 | 最大虧損 |
+| Regime | Events | Mean short return | Win rate | Worst loss |
 |---|---:|---:|---:|---:|
-| Bearish（弱）| 18,516 | **+0.16%** | **53.1%** | -39.8% |
-| Neutral（中性）| 15,897 | -0.06% | 52.9% | -38.9% |
-| Bullish（強）| 24,849 | -0.25% | 50.1% | -40.8% |
+| Bearish (weak) | 18,516 | **+0.16%** | **53.1%** | -39.8% |
+| Neutral | 15,897 | -0.06% | 52.9% | -38.9% |
+| Bullish (strong) | 24,849 | -0.25% | 50.1% | -40.8% |
 
-### 統計顯著性
+### Statistical significance
 
-t-stat = 10.48，p-value < 0.0001
+t-stat = 10.48, p-value < 0.0001
 
-**結論：大盤弱時做空強勢股有顯著正期望值，大盤強時做空反而虧錢。**
+**Conclusion: shorting strong stocks on weak-market days has a significantly positive expected return; on strong-market days it loses money.**
 
 ---
 
-## 6. 研究題目三：市值與周轉率的影響
+## 6. Topic 3: market cap and turnover
 
-### 市值大小的影響（大盤弱環境下）
+### Market cap (weak-market days)
 
-使用每日真實市值分組（FinMind `taiwan_stock_market_value`）：
+Grouped by true daily market cap (FinMind `taiwan_stock_market_value`):
 
-| 市值大小 | 樣本數 | 平均做空報酬 | 勝率 |
+| Market cap | Events | Mean short return | Win rate |
 |---|---:|---:|---:|
-| Large（大）| 5,299 | +0.31% | 55.5% |
-| **Mid（中）** | **5,255** | **+0.49%** | **56.7%** |
-| Small（小）| 6,629 | +0.29% | 53.4% |
+| Large | 5,299 | +0.31% | 55.5% |
+| **Mid** | **5,255** | **+0.49%** | **56.7%** |
+| Small | 6,629 | +0.29% | 53.4% |
 
-⚠️ **注意：早期研究使用股價中位數作為市值替代指標，得到「小市值效果最好」的錯誤結論。換成真實市值後，正確結論為「中市值效果最好」。**
+⚠️ **Note: early research used the median share price as a proxy for market cap and wrongly concluded that small caps work best. With true market cap, the correct conclusion is that mid caps work best.**
 
-### 周轉率的影響（大盤弱環境下）
+### Turnover (weak-market days)
 
-周轉率計算：`turnover = volume / (market_value / close)`
+Turnover: `turnover = volume / (market_value / close)`
 
-| 周轉率 | 樣本數 | 平均做空報酬 | 勝率 | 最大虧損 |
+| Turnover | Events | Mean short return | Win rate | Worst loss |
 |---|---:|---:|---:|---:|
-| Low（低）| 5,728 | +0.05% | 50.5% | -17.9% |
-| Mid（中）| 5,727 | +0.36% | 56.8% | -19.4% |
-| **High（高）** | **5,728** | **+0.66%** | **57.9%** | -17.1% |
+| Low | 5,728 | +0.05% | 50.5% | -17.9% |
+| Mid | 5,727 | +0.36% | 56.8% | -19.4% |
+| **High** | **5,728** | **+0.66%** | **57.9%** | -17.1% |
 
-**結論：周轉率越高，做空效果越好。** 高周轉代表當天籌碼換手激烈，隔天回補壓力大。
+**Conclusion: the higher the turnover, the better the short works.** High turnover means heavy changes of hands that day and more pressure the next day.
 
-### 市值 × 周轉率 3×3 分組
+### Market cap × turnover (3×3)
 
-| 市值 | 周轉率 | 平均做空報酬 | 勝率 | 樣本數 |
+| Market cap | Turnover | Mean short return | Win rate | Events |
 |---|---|---:|---:|---:|
 | Large | High | +0.80% | **61.2%** | 1,996 |
 | Mid | High | **+0.82%** | 58.3% | 2,350 |
@@ -196,319 +196,325 @@ t-stat = 10.48，p-value < 0.0001
 | Large | Mid | +0.14% | 54.5% | 2,161 |
 | Small | Low | +0.04% | 48.6% | 2,604 |
 
-**最佳組合：中市值 + 高周轉（報酬 +0.82%）或 大市值 + 高周轉（勝率 61.2%）**
+**Best combinations: mid cap + high turnover (return +0.82%) or large cap + high turnover (win rate 61.2%).**
 
-### 周轉率納入策略的決策
+### Whether to add turnover to the strategy
 
-雖然高周轉分組效果更好，但將周轉率單獨加入策略條件後，績效改善幾乎可以忽略（訊號數從 1,979 降到 1,934，Sharpe 從 4.62 → 4.57）。原因是 `volume_spike`（爆量倍數）已經高度捕捉了周轉率的資訊，兩者相關性高，加入周轉率不帶來額外的預測力。
+High-turnover groups do better, but adding turnover on its own barely changes results (signals fall from 1,979 to 1,934; Sharpe from 4.62 to 4.57, on the earlier Sharpe method). The reason is that `volume_spike` already captures most of the turnover information; the two are highly correlated, so turnover adds no extra predictive power.
 
-**決策：周轉率作為研究發現記錄，不單獨納入策略條件，以降低過擬合風險。**
+**Decision: turnover is recorded as a research finding and is not added as a separate condition, to reduce overfitting risk.**
 
 ---
 
-## 7. 研究題目四：條件組合驗證
+## 7. Topic 4: combined conditions
 
-### 三條件組合（大盤弱環境下，使用真實市值）
+### Combinations (weak-market days, true market cap)
 
-| 組合 | 樣本數 | 平均做空報酬 | 勝率 | 最大虧損 |
+| Combination | Events | Mean short return | Win rate | Worst loss |
 |---|---:|---:|---:|---:|
-| 爆量 + 中市值 | 3,555 | **+0.34%** | **55.3%** | -19.4% |
-| 爆量 + 非中市值 | 5,819 | +0.19% | 55.3% | -39.8% |
-| 非爆量 + 中市值 | 3,074 | +0.23% | 51.3% | -17.9% |
-| 非爆量 + 非中市值 | 6,068 | 0.00% | 50.6% | -28.8% |
+| Volume spike + mid cap | 3,555 | **+0.34%** | **55.3%** | -19.4% |
+| Volume spike + not mid cap | 5,819 | +0.19% | 55.3% | -39.8% |
+| No volume spike + mid cap | 3,074 | +0.23% | 51.3% | -17.9% |
+| No volume spike + not mid cap | 6,068 | 0.00% | 50.6% | -28.8% |
 
-**結論：「爆量 + 中市值」最大虧損最小（-19.4%），勝率最高。**
+**Conclusion: "volume spike + mid cap" has the smallest worst loss (-19.4%) and the highest win rate.**
 
 ---
 
-## 8. 研究題目五：分點籌碼分析
+## 8. Topic 5: broker-branch analysis
 
-### 研究目的
+### Purpose
 
-研究漲停股票的買盤集中度與分點數量是否能預測隔日走勢。
+Test whether buying concentration and the number of broker branches in limit-up stocks predict the next day.
 
-### 原始假設
+### Original hypotheses
 
-- 散戶渙散（Low Concentration）→ 追價人多、無人護盤 → 隔天更容易反轉
-- 主力集中（High Concentration）→ 主力控盤 → 隔天可能續漲
+- Scattered retail buying (low concentration) → many chasers, nobody supporting the price → more likely to reverse
+- Concentrated buying by large players (high concentration) → controlled price → may keep rising
 
-### 分點集中度結果
+### Concentration
 
-| 集中度 | 樣本數 | 平均做空報酬 | 勝率 |
+| Concentration | Events | Mean short return | Win rate |
 |---|---:|---:|---:|
-| Low（散戶渙散）| 671 | -0.03% | 51.3% |
+| Low (scattered) | 671 | -0.03% | 51.3% |
 | Mid | 671 | -0.20% | 49.2% |
-| **High（主力集中）** | 671 | **+0.74%** | 50.5% |
+| **High (concentrated)** | 671 | **+0.74%** | 50.5% |
 
-⚠️ **結果與假設相反**：主力集中的漲停股隔天做空報酬反而較高。可能原因是主力拉高後隔天開始出貨，製造更大賣壓。
+⚠️ **The result is the opposite of the hypothesis:** shorting limit-up stocks with concentrated buying earned more the next day. A possible reason is that large players push the price up and start selling the next day, creating more selling pressure.
 
-### 分點數量結果
+### Number of branches
 
-| 分點數量 | 樣本數 | 平均做空報酬 | 勝率 |
+| Branches | Events | Mean short return | Win rate |
 |---|---:|---:|---:|
-| Few（分點少）| 671 | -0.56% | 44.7% |
+| Few | 671 | -0.56% | 44.7% |
 | Mid | 674 | +0.06% | 48.7% |
-| **Many（分點多）** | 668 | **+1.01%** | **57.6%** |
+| **Many** | 668 | **+1.01%** | **57.6%** |
 
-**結論：分點數量多的漲停股隔天做空效果最佳。**
+**Conclusion: shorting limit-up stocks with many branches works best the next day.**
 
-### 定位
+### Role
 
-分點數量作為**輔助加碼因子**，符合條件（branch_count ≥ 719）給予 2 倍權重。
+The number of branches is used as an **auxiliary weighting factor**: signals with `branch_count ≥ 719` get double weight.
 
 ---
 
-## 9. 研究題目六：資券沖分析
+## 9. Topic 6: margin offset trading
 
-### 資券沖定義
+### Definition
 
-資券沖（`OffsetLoanAndShort`）：同一天用融資買進 + 融券賣出同一檔股票，當天沖銷。有資券沖代表：
-1. 這檔股票可以融券放空
-2. 當天有人同時做多又做空，籌碼更混亂
-3. 隔天回補壓力更大
+Margin offset trading (`OffsetLoanAndShort`): on the same day, someone buys the stock on margin and sells it short, and the two offset within the day. It indicates that:
+1. the stock can be sold short
+2. people are long and short at the same time that day, so positioning is more chaotic
+3. pressure to cover is higher the next day
 
-### 分析結果
+### Results
 
-**有無資券沖的影響（大盤弱 + 強勢股）：**
+**With vs without margin offset trading (weak market + strong stock):**
 
-| 有無資券沖 | 樣本數 | 平均做空報酬 | 勝率 | 最大虧損 |
+| Margin offset trading | Events | Mean short return | Win rate | Worst loss |
 |---|---:|---:|---:|---:|
-| 無資券沖 | 9,156 | -0.20% | 48.0% | -39.8% |
-| **有資券沖** | 9,360 | **+0.51%** | **58.1%** | **-17.1%** |
+| None | 9,156 | -0.20% | 48.0% | -39.8% |
+| **Present** | 9,360 | **+0.51%** | **58.1%** | **-17.1%** |
 
-**融券餘額增減的影響：**
+**Change in short balance:**
 
-| 融券餘額 | 樣本數 | 平均做空報酬 | 勝率 |
+| Short balance | Events | Mean short return | Win rate |
 |---|---:|---:|---:|
-| 減少或不變 | 11,974 | -0.04% | 51.2% |
-| **增加** | 6,542 | **+0.53%** | **56.7%** |
+| Down or flat | 11,974 | -0.04% | 51.2% |
+| **Up** | 6,542 | **+0.53%** | **56.7%** |
 
-### 各市值分組在資券沖條件下的績效
+### Results by market cap with margin offset trading
 
-| 市值 | 訊號數 | 累積報酬 | Sharpe | 勝率 | 最大回撤 |
+Sharpe in this table uses the earlier method (days with positions only) and is overstated.
+
+| Market cap | Signals | Cumulative return | Sharpe | Win rate | Max drawdown |
 |---|---:|---:|---:|---:|---:|
 | Small | 1,633 | +70% | 1.00 | 50.8% | -46.0% |
 | Large | 1,783 | +243% | 3.04 | 56.5% | -17.0% |
 | **Mid** | **1,956** | **+777%** | **4.19** | **57.5%** | **-12.1%** |
 
-**結論：有資券沖 + 中市值的組合效果最強。**
+**Conclusion: margin offset trading + mid cap is the strongest combination.**
 
-**定位：資券沖升級為主要進場條件之一。**
+**Role: margin offset trading became one of the main entry conditions.**
 
 ---
 
-## 10. 研究題目七：日內走勢分析
+## 10. Topic 7: intraday shape
 
-### 研究目的
+### Purpose
 
-分析強勢股當天的盤中走勢特徵，看是否能預測隔天做空效果。
+Test whether a strong stock's intraday shape predicts how well the next-day short works.
 
-### 計算方式
+### Measures
 
 ```
-上影線 = (high - close) / open  # 拉高後被壓回的幅度
-日內波動幅度 = (high - low) / open  # 全天高低點差距
-開盤到收盤 = (close - open) / open  # 收盤相對開盤強弱
+upper shadow = (high - close) / open    # how far the price fell back after rallying
+intraday range = (high - low) / open    # full-day high-low range
+open to close = (close - open) / open   # close vs open
 ```
 
-### 上影線長度
+### Upper shadow
 
-| 上影線 | 樣本數 | 平均做空報酬 | 勝率 |
+| Upper shadow | Events | Mean short return | Win rate |
 |---|---|---|---|
-| Low（短）| 6,173 | +0.27% | 49.6% |
+| Low (short) | 6,173 | +0.27% | 49.6% |
 | Mid | 6,177 | 0.00% | 53.5% |
-| **High（長）** | 6,166 | +0.21% | **56.3%** |
+| **High (long)** | 6,166 | +0.21% | **56.3%** |
 
-上影線長代表今天拉高後被壓回，做空勝率最高（56.3%）。
+A long upper shadow means the stock rallied and was pushed back; the short has the highest win rate (56.3%).
 
-### 日內波動幅度
+### Intraday range
 
-| 波動幅度 | 樣本數 | 平均做空報酬 | 勝率 |
+| Range | Events | Mean short return | Win rate |
 |---|---|---|---|
 | Low | 6,172 | +0.07% | 48.9% |
 | **Mid** | **6,172** | **+0.28%** | **56.6%** |
 | High | 6,172 | +0.13% | 53.9% |
 
-中等波動效果最好，太大或太小都不理想。
+A medium range works best; too large or too small is worse.
 
-### 開盤到收盤幅度
+### Open to close
 
-| 幅度 | 樣本數 | 平均做空報酬 | 勝率 |
+| Move | Events | Mean short return | Win rate |
 |---|---|---|---|
-| Weak（收低）| 6,172 | +0.21% | 50.5% |
+| Weak (closed low) | 6,172 | +0.21% | 50.5% |
 | **Mid** | **6,172** | **+0.17%** | **56.0%** |
-| Strong（收高）| 6,172 | +0.10% | 52.9% |
+| Strong (closed high) | 6,172 | +0.10% | 52.9% |
 
-### 納入策略的決策
+### Whether to add intraday shape
 
-上影線長的勝率雖然較高（56.3%），但加入策略後訊號數從 1,979 降到 876，Sharpe 從 4.62 掉到 2.46，整體績效大幅下降。原因是上影線條件過濾掉太多訊號，樣本不足導致不穩定。
+A long upper shadow has a higher win rate (56.3%), but adding it cuts signals from 1,979 to 876 and the Sharpe from 4.62 to 2.46 (earlier method), so overall results fall sharply. The condition filters out too many signals, and the small sample makes results unstable.
 
-**決策：日內走勢作為研究發現記錄，不納入策略條件。**
-
----
-
-## 10. 策略設計
-
-### 進場條件（t 日收盤後判斷）
-
-```
-【主要條件】
-大盤環境偏弱：加權指數日報酬 < -0.3%
-強勢股：個股今日報酬排名全市場前 5%
-爆量：成交量 > 20 日均量 × 2 倍
-中市值：當日市值排名全市場中間 1/3
-有資券沖：當日 OffsetLoanAndShort > 0
-非受限：非處置股、非暫停當沖股票
-
-【輔助條件（加碼）】
-分點數量多：branch_count ≥ 719 → 給予 2 倍權重
-```
-
-### 交易執行
-
-| 項目 | 設定 |
-|---|---|
-| Entry | t+1 日開盤放空 |
-| Exit | t+1 日收盤回補 |
-| 每日最多持倉 | 10 檔（依 volume_spike 排序） |
-| 停損 | 盤中最高價 ≥ 進場價 × 110% |
-| 鎖漲停懲罰 | 觸及停損且收盤鎖漲停，改用漲停價 × 1.005 估算損失 |
-
-### 交易成本
-
-| 項目 | 費率 |
-|---|---|
-| 手續費（2折，來回）| 0.057% |
-| 當沖證交稅 | 0.150% |
-| 滑價 | 0.100% |
-| **總成本** | **約 0.307%** |
+**Decision: intraday shape is recorded as a research finding and is not used in the strategy.**
 
 ---
 
-## 11. 回測結果
+## 10. Strategy design
 
-### 策略演進對比
+### Entry conditions (decided after the close on day t)
 
-| 指標 | 基礎策略 | 加入資券沖+中市值 | 加入分點加碼 |
+```
+[Main conditions]
+Weak market: TAIEX daily return < -0.3%
+Strong stock: today's return in the top 5% of the market
+Volume spike: volume > 2 × 20-day average volume
+Mid cap: market cap in the middle third of the market that day
+Margin offset trading: OffsetLoanAndShort > 0 that day
+Not restricted: not a disposition stock, not suspended from day trading
+
+[Auxiliary condition (weighting)]
+Many branches: branch_count ≥ 719 → double weight
+```
+
+### Execution
+
+| Item | Setting |
+|---|---|
+| Entry | Short at the t+1 open |
+| Exit | Cover at the t+1 close |
+| Max positions per day | 10 (ranked by volume_spike) |
+| Stop-loss | Intraday high ≥ entry price × 110% |
+| Locked limit-up penalty | If the stop is hit and the stock closes locked at limit-up, the loss is estimated at the limit-up price × 1.005 |
+
+### Transaction costs
+
+| Item | Rate |
+|---|---|
+| Commission (20% of the standard rate, round trip) | 0.057% |
+| Day-trading securities transaction tax | 0.150% |
+| Slippage | 0.100% |
+| **Total** | **about 0.307%** |
+
+---
+
+## 11. Backtest results
+
+These results come from an earlier version of the backtest. Sharpe uses the earlier method (days with positions only) and is overstated; see the version note at the top.
+
+### How the strategy evolved
+
+| Metric | Base strategy | + margin offset and mid cap | + branch weighting |
 |---|---:|---:|---:|
-| 總訊號數 | 2,970 | 1,979 | 1,979 |
-| 每日平均報酬 | +0.41% | +0.72% | **+0.76%** |
-| 勝率（天）| 55.0% | 59.8% | **59.8%** |
-| 累積報酬 | +328% | +1,029% | **+1,225%** |
-| 最大回撤 | -12.1% | **-11.0%** | **-11.0%** |
-| Sharpe（年化）| 3.04 | 4.62 | **4.72** |
+| Signals | 2,970 | 1,979 | 1,979 |
+| Mean daily return | +0.41% | +0.72% | **+0.76%** |
+| Daily win rate | 55.0% | 59.8% | **59.8%** |
+| Cumulative return | +328% | +1,029% | **+1,225%** |
+| Max drawdown | -12.1% | **-11.0%** | **-11.0%** |
+| Sharpe (annualized, earlier method) | 3.04 | 4.62 | **4.72** |
 
-### Equity Curve
+### Equity curve
 
-![Equity Curve](equity_curve.png)
+The chart below is produced by the current backtest (branch-weighted version), so it matches the README rather than the earlier table above.
 
-### 停損率敏感度
+![Equity curve, branch-weighted version](equity_curve.png)
 
-| 停損率 | 累積報酬 | Sharpe | 勝率 | 最大回撤 |
+### Stop-loss sensitivity
+
+| Stop-loss | Cumulative return | Sharpe (earlier method) | Win rate | Max drawdown |
 |---|---:|---:|---:|---:|
 | 2% | +84% | 1.85 | 49.9% | -11.7% |
 | 3% | +83% | 1.67 | 49.9% | -12.6% |
 | 5% | +180% | 2.34 | 52.0% | -11.3% |
 | 8% | +257% | 2.64 | 54.4% | -12.1% |
 | **10%** | **+338%** | **3.05** | **55.2%** | **-10.3%** |
-| 無停損 | +335% | 3.00 | 55.2% | -13.5% |
+| No stop | +335% | 3.00 | 55.2% | -13.5% |
 
-停損 10% 為最佳設定，太緊的停損反而最差。
+A 10% stop was the best setting; tight stops did worst.
 
 ---
 
-## 12. 穩健性測試
+## 12. Robustness tests
 
-對強勢股門檻、爆量門檻、最大持倉數進行參數敏感度測試（共 27 種組合）：
+Parameter sensitivity over the strong-stock threshold, volume threshold and maximum positions (27 combinations):
 
-| 結果 | 數值範圍 |
+| Result | Range |
 |---|---|
-| 累積報酬 | +114% ～ +305% |
-| Sharpe | 1.41 ～ 2.38 |
-| 勝率 | 51% ～ 55% |
-| 最大回撤 | -12% ～ -44% |
+| Cumulative return | +114% to +305% |
+| Sharpe (earlier method) | 1.41 to 2.38 |
+| Win rate | 51% to 55% |
+| Max drawdown | -12% to -44% |
 
-**27 種參數組合全部累積報酬為正，Sharpe 全部超過 1.4。**
-
----
-
-## 13. 限制與風險
-
-### 資料限制
-
-1. **櫃買指數未納入**：大盤環境判斷僅用加權指數，未考慮櫃買市場
-2. **分點資料覆蓋有限**：分點分析僅涵蓋大盤弱的漲停股（2,013筆），樣本較少
-3. **資券沖資料限制**：部分小型股可能無融券資料，會被排除
-
-### 交易風險
-
-1. **尾端風險**：極端情境下單筆虧損可達 -39.8%（鎖漲停情境）
-2. **停損執行風險**：強勢股盤中鎖漲停時，停損單可能無法在預期價格成交
-3. **融券額度限制**：實際交易時融券可能已滿，無法放空
-
-### 模型風險
-
-1. **回測區間含 COVID 大波動**：2020 年市場波動異常劇烈，可能高估策略 edge
-2. **過擬合風險**：雖然敏感度測試通過，但參數仍在歷史資料上最佳化
-3. **策略容量限制**：中市值股票雖流動性較好，但大規模交易時滑價仍可能更高
+**All 27 combinations had positive cumulative returns.**
 
 ---
 
-## 14. 結論
+## 13. Limitations and risks
 
-本研究透過六個研究題目的因子驗證，找出以下有效做空條件：
+### Data limitations
+
+1. **TPEx index not included:** the market regime uses TAIEX only and ignores the OTC market
+2. **Limited branch coverage:** the branch analysis covers only limit-up stocks on weak-market days (2,013 events), a small sample
+3. **Margin data limits:** some small stocks may have no short-sale data and are excluded
+
+### Trading risks
+
+1. **Tail risk:** in extreme cases a single trade can lose -39.8% (locked limit-up)
+2. **Stop execution risk:** when a strong stock locks at limit-up intraday, the stop order may not fill at the expected price
+3. **Short-sale quota:** in live trading the short quota may be used up, so the stock cannot be shorted
+
+### Model risks
+
+1. **The period includes COVID volatility:** 2020 was unusually volatile and may overstate the edge
+2. **Overfitting risk:** although the sensitivity tests passed, parameters were still optimized on historical data
+3. **Capacity:** mid caps are more liquid, but slippage may be higher at larger size
+
+---
+
+## 14. Conclusion
+
+Across six research topics, the study finds the following short conditions:
 
 ```
-【主要條件】
-大盤弱（bearish）
-+ 強勢股（今日報酬全市場前 5%）
-+ 爆量（成交量 > 20 日均量 × 2 倍）
-+ 中市值（當日市值排名全市場中間 1/3）
-+ 有資券沖（OffsetLoanAndShort > 0）
-+ 非受限股票（非處置股、非暫停當沖）
+[Main conditions]
+Weak market (bearish)
++ strong stock (today's return in the top 5% of the market)
++ volume spike (volume > 2 × 20-day average)
++ mid cap (market cap in the middle third of the market that day)
++ margin offset trading (OffsetLoanAndShort > 0)
++ not restricted (not a disposition stock, not suspended from day trading)
 
-【輔助條件（加碼）】
-+ 分點數量多（branch_count ≥ 719）→ 給予 2 倍權重
+[Auxiliary condition (weighting)]
++ many branches (branch_count ≥ 719) → double weight
 ```
 
-### 研究發現摘要
+### Summary of findings
 
-| 研究題目 | 假設 | 結果 |
+| Topic | Hypothesis | Result |
 |---|---|---|
-| 大盤環境 | 大盤弱時做空效果更好 | ✅ 確認，p < 0.0001 |
-| 強勢股隔日走勢 | 強勢股隔天容易反轉 | ✅ 大盤弱時成立 |
-| 爆量 | 爆量追價後隔天賣壓更重 | ✅ 勝率提升 4% |
-| 周轉率 | 高周轉代表籌碼換手激烈 | ✅ 高周轉勝率 57.9%，但與爆量高度相關，不單獨納入策略 |
-| 小市值（股價替代）| 小市值更容易反轉 | ❌ 換成真實市值後結論改變 |
-| 中市值（真實市值）| 中市值做空效果最好 | ✅ Sharpe 4.19，回撤最小 |
-| 分點集中度 | 散戶渙散更適合做空 | ❌ 結果相反，主力集中報酬反而較高 |
-| 分點數量 | 分點多代表追價廣泛 | ✅ 勝率達 57.6% |
-| 資券沖 | 有資券沖代表可放空且籌碼混亂 | ✅ 最強單一訊號，勝率 58.1% |
-| 日內走勢（上影線）| 拉高後被壓回隔天更容易跌 | ✅ 勝率 56.3%，但納入策略後訊號太少，不採用 |
+| Market regime | Shorting works better on weak-market days | ✅ Confirmed, p < 0.0001 |
+| Strong stocks next day | Strong stocks tend to reverse | ✅ Holds on weak-market days |
+| Volume spike | Heavier selling after chasing on high volume | ✅ Win rate up 4 points |
+| Turnover | High turnover means heavy changes of hands | ✅ High-turnover win rate 57.9%, but highly correlated with volume spike, so not used separately |
+| Small cap (price proxy) | Small caps reverse more easily | ❌ Conclusion changed with true market cap |
+| Mid cap (true market cap) | Mid caps short best | ✅ Smallest drawdown |
+| Branch concentration | Scattered retail buying is better to short | ❌ Opposite: concentrated buying earned more |
+| Number of branches | Many branches means broad chasing | ✅ Win rate 57.6% |
+| Margin offset trading | Shortable and chaotic positioning | ✅ Strongest single signal, win rate 58.1% |
+| Intraday shape (upper shadow) | Stocks pushed back after rallying fall more easily | ✅ Win rate 56.3%, but too few signals once added, so not used |
 
-### 最終策略績效
+### Final strategy results (earlier backtest version)
 
-| 指標 | 數值 |
+| Metric | Value |
 |---|---|
-| 回測區間 | 2020-01-01 ～ 2024-12-31 |
-| 總交易筆數 | 1,979 |
-| 每日平均報酬 | +0.72% |
-| 勝率（天）| 59.8% |
-| 累積報酬 | **+1,029%** |
-| 最大回撤 | -11.0% |
-| Sharpe（年化）| **4.62** |
+| Period | 2020-01-01 to 2024-12-31 |
+| Trades | 1,979 |
+| Mean daily return | +0.72% |
+| Daily win rate | 59.8% |
+| Cumulative return | **+1,029%** |
+| Max drawdown | -11.0% |
+| Sharpe (earlier method, overstated) | 4.62 |
 
-含分點加碼版本累積報酬進一步提升至 **+1,225%**，Sharpe **4.72**。
+With branch weighting, cumulative return rose to **+1,225%** (Sharpe 4.72 on the earlier method). See the README for current figures.
 
-**下一步建議**：
-1. 加入櫃買指數強化大盤環境判斷
-2. 研究融券餘額增加作為額外過濾條件
-3. 實盤小規模驗證，觀察滑價與停損執行情況
-4. 研究不同持倉天數（多於一天）的效果
+**Next steps:**
+1. Add the TPEx index to the market-regime definition
+2. Test an increase in short balance as an extra filter
+3. Validate with small live size and observe slippage and stop execution
+4. Test holding periods longer than one day
 
 ---
 
-## 15. 參考文獻
+## 15. References
 
 - Jegadeesh, N., and Titman, S. (1993). Returns to Buying Winners and Selling Losers. *Journal of Finance*.
 - Da, Z., Liu, Q., and Schaumburg, E. (2011). Decomposing Short-Term Return Reversal. *Federal Reserve Bank of New York Staff Report No. 513*.

@@ -22,7 +22,7 @@ Per trade (base version): +0.70% mean net return, 59.4% win rate, and every cale
 
 The annualized Sharpe uses every trading day in the period (1,214 days for 2020–2024): on days with no signal the strategy is flat and its return is 0. Cumulative return compounds the daily portfolio return. It ignores capacity, borrow fees, short-sale quotas and tax differences, so live results may differ.
 
-![Equity curve, drawdown and daily return distribution](figures/equity_curve.png)
+![Equity curve (branch-weighted version), drawdown and daily return distribution](figures/equity_curve.png)
 
 ### Time split
 
